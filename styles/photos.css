@@ -140,6 +140,7 @@ html.is-changing .transition-gallery-rail {
 }
 
 .gallery-focus-item figcaption {
+    color: var(--paragraph-color);
     opacity: 0;
     transition: opacity 120ms ease;
     position: absolute;
@@ -175,8 +176,8 @@ html.is-changing .transition-gallery-rail {
     }
 
     .gallery-focus {
-        height: calc(100vh - 248px);
-        top: 112px;
+        height: calc(100vh - var(--header-top) - var(--nav-height) - var(--nav-content-gap) - 136px);
+        top: calc(var(--header-top) + var(--nav-height) + var(--nav-content-gap));
     }
 
     .gallery-focus-item img {

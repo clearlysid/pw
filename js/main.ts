@@ -1,3 +1,4 @@
+import Smooothy from "smooothy";
 import { galleryPhotos } from "./gallery-data";
 import { replacePhotoUrl, startTransitions } from "./transitions";
 import { startNotesHover } from "./notes-hover";
@@ -65,7 +66,7 @@ function startHomeParallax(root: HTMLElement, signal: AbortSignal) {
     frame = 0;
     const offsets = layers.map(({ element, offset, portrait }) => {
       const top = element.getBoundingClientRect().top - offset;
-      if (reducedMotion.matches) return 0;
+      if (reducedMotion.matches || innerWidth <= 780) return 0;
       return portrait
         ? Math.max(-60, Math.min(60, (innerHeight - top) * 0.2 - 60))
         : Math.max(-40, Math.min(40, (innerHeight / 2 - top) * 0.2));
@@ -88,58 +89,38 @@ function startWorkGallery(root: HTMLElement, signal: AbortSignal) {
   if (!gallery) return;
   const track = gallery.querySelector<HTMLElement>(".work-track");
   if (!track) return;
-  const originals = Array.from(track.querySelectorAll<HTMLElement>(".work-project"));
-  const first = originals[0];
-  if (!first) return;
-  for (const side of ["before", "after"]) {
-    const copies = document.createDocumentFragment();
-    originals.forEach((project) => {
-      const copy = project.cloneNode(true);
-      if (!(copy instanceof HTMLElement)) return;
-      copy.setAttribute("aria-hidden", "true");
-      copy.removeAttribute("aria-labelledby");
-      copy.querySelectorAll("[id]").forEach((element) => element.removeAttribute("id"));
-      copy.querySelectorAll<HTMLElement>("a, button, [tabindex]").forEach((element) => element.tabIndex = -1);
-      copies.append(copy);
-    });
-    if (side === "before") track.prepend(copies);
-    else track.append(copies);
-  }
-  const firstCopy = track.querySelector<HTMLElement>(".work-project");
-  if (!firstCopy) return;
-  let cycle = 0;
-  let drag: { id: number; x: number; scroll: number; moved: boolean } | null = null;
-  const wrapScroll = () => {
-    if (!cycle) return;
-    const current = gallery.scrollLeft;
-    const wrapped = cycle + ((current - cycle) % cycle + cycle) % cycle;
-    const shift = wrapped - current;
-    if (Math.abs(shift) < 1) return;
-    gallery.scrollLeft = wrapped;
-    if (drag) drag.scroll += shift;
-  };
-  const sizeLoop = () => {
-    const progress = cycle ? (gallery.scrollLeft - cycle) / cycle : 0;
-    cycle = first.offsetLeft - firstCopy.offsetLeft;
-    gallery.scrollLeft = cycle * (1 + progress);
-    wrapScroll();
-  };
-  sizeLoop();
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const layers = Array.from(gallery.querySelectorAll<HTMLElement>("[data-work-depth]"));
+  const slider = new Smooothy(track, {
+    infinite: true,
+    variableWidth: true,
+    snap: false,
+    scrollInput: false,
+    lerpFactor: reducedMotion.matches ? 0.01 : 0.12,
+  });
   let frame = 0;
-
   const render = () => {
-    frame = 0;
+    slider.update();
+    // Wrap each group only once its trailing edge has left the viewport.
+    const total = slider.viewport.totalWidth;
+    if (total) {
+      slider.items.forEach((item, index) => {
+        const offset = slider.itemOffsets[index] ?? 0;
+        const width = slider.itemWidths[index] ?? 0;
+        const position = ((slider.current + offset + width) % total + total) % total - width;
+        item.style.transform = `translateX(${position - offset}px)`;
+      });
+    }
+    gallery.classList.toggle("is-dragging", slider.isDragging);
     const bounds = gallery.getBoundingClientRect();
     const vertical = (window.innerHeight / 2 - bounds.top - bounds.height / 2) * 0.25;
     const positions = layers.map((layer) => {
-      const project = layer.parentElement;
-      const center = (project?.offsetLeft ?? 0) + (project?.offsetWidth ?? 0) / 2;
-      const distance = gallery.scrollLeft + gallery.clientWidth / 2 - center;
+      const project = layer.closest<HTMLElement>(".work-project");
+      const rect = project?.getBoundingClientRect();
+      const distance = rect ? gallery.clientWidth / 2 - (rect.left - bounds.left + rect.width / 2) : 0;
       const depth = Number(layer.dataset.workDepth);
       return {
-        x: reducedMotion.matches ? 0 : Math.max(-28, Math.min(28, distance * depth)),
+        x: reducedMotion.matches ? 0 : 80 * Math.tanh(distance * depth * 2.5 / 80),
         y: reducedMotion.matches ? 0 : Math.max(-16, Math.min(16, vertical * depth)),
       };
     });
@@ -149,71 +130,94 @@ function startWorkGallery(root: HTMLElement, signal: AbortSignal) {
       layer.style.setProperty("--work-x", `${position.x}px`);
       layer.style.setProperty("--work-y", `${position.y}px`);
     });
+    frame = requestAnimationFrame(render);
   };
-  const schedule = () => { if (!frame) frame = requestAnimationFrame(render); };
-  gallery.addEventListener("scroll", () => { wrapScroll(); schedule(); }, { passive: true });
-  window.addEventListener("scroll", schedule, { passive: true, signal });
-  window.addEventListener("resize", schedule, { signal });
-  reducedMotion.addEventListener("change", schedule, { signal });
-  const resizeObserver = new ResizeObserver(() => { sizeLoop(); schedule(); });
-  resizeObserver.observe(gallery);
-
+  reducedMotion.addEventListener("change", () => {
+    slider.config.lerpFactor = reducedMotion.matches ? 0.01 : 0.12;
+  }, { signal });
+  gallery.addEventListener("wheel", (event) => {
+    if (Math.abs(event.deltaX) <= Math.abs(event.deltaY)) return;
+    event.preventDefault();
+    slider.target -= event.deltaX * (event.deltaMode === 1 ? 16 : 1);
+  }, { passive: false, signal });
+  let pointerX = 0;
   let suppressClick = false;
   gallery.addEventListener("pointerdown", (event) => {
-    if (event.pointerType !== "mouse" || event.button !== 0) return;
+    pointerX = event.clientX;
     suppressClick = false;
-    drag = { id: event.pointerId, x: event.clientX, scroll: gallery.scrollLeft, moved: false };
-  });
+  }, { signal });
   gallery.addEventListener("pointermove", (event) => {
-    if (!drag || drag.id !== event.pointerId) return;
-    const delta = event.clientX - drag.x;
-    if (!drag.moved && Math.abs(delta) < 6) return;
-    drag.moved = true;
-    gallery.setPointerCapture(event.pointerId);
-    gallery.classList.add("is-dragging");
-    gallery.scrollLeft = drag.scroll - delta;
-    wrapScroll();
-  });
-  const endDrag = () => {
-    if (!drag) return;
-    suppressClick = drag.moved;
-    const pointerId = drag.id;
-    drag = null;
-    if (gallery.hasPointerCapture(pointerId)) gallery.releasePointerCapture(pointerId);
-    gallery.classList.remove("is-dragging");
-  };
-  window.addEventListener("pointerup", endDrag, { signal });
-  gallery.addEventListener("pointercancel", endDrag);
-  gallery.addEventListener("lostpointercapture", endDrag);
-  gallery.addEventListener("dragstart", (event) => event.preventDefault());
+    if (event.buttons && Math.abs(event.clientX - pointerX) > 6) suppressClick = true;
+  }, { signal });
+  gallery.addEventListener("dragstart", (event) => event.preventDefault(), { signal });
   gallery.addEventListener("click", (event) => {
     if (suppressClick) { event.preventDefault(); suppressClick = false; }
-  }, true);
+  }, { capture: true, signal });
   gallery.addEventListener("keydown", (event) => {
     if (event.target !== gallery) return;
-    const step = gallery.querySelector<HTMLElement>(".work-project")?.offsetWidth ?? 320;
-    let target: number;
     switch (event.key) {
-      case "ArrowRight": target = gallery.scrollLeft + step; break;
-      case "ArrowLeft": target = gallery.scrollLeft - step; break;
-      case "Home": target = cycle; break;
-      case "End": target = cycle + (originals.at(-1)?.offsetLeft ?? first.offsetLeft) - first.offsetLeft; break;
+      case "ArrowRight": slider.goToNext(); break;
+      case "ArrowLeft": slider.goToPrev(); break;
+      case "Home": slider.goToIndex(0); break;
+      case "End": slider.goToIndex(slider.items.length - 1); break;
       default: return;
     }
     event.preventDefault();
-    gallery.scrollTo({ left: target, behavior: "instant" });
-    wrapScroll();
-  });
-
+  }, { signal });
+  gallery.addEventListener("focusin", (event) => {
+    if (!(event.target instanceof HTMLElement) || event.target === gallery) return;
+    const project = event.target.closest<HTMLElement>(".work-project");
+    if (!project) return;
+    const rect = event.target.getBoundingClientRect();
+    if (rect.left < 0 || rect.right > gallery.clientWidth) {
+      slider.target += gallery.clientWidth / 2 - (rect.left + rect.width / 2);
+    }
+    gallery.scrollLeft = 0;
+  }, { signal });
   gallery.querySelectorAll<HTMLVideoElement>("[data-work-video]").forEach((video) => {
+    const card = video.closest<HTMLElement>('[data-type="hover-video"]');
+    if (!card) return;
+    const poster = document.createElement("img");
+    poster.src = video.poster;
+    poster.alt = "";
+    poster.className = "work-video-poster";
+    card.append(poster);
     let visible = false;
+    let engaged = false;
     const syncPlayback = () => {
-      if (visible && !reducedMotion.matches && !document.hidden) {
-        void video.play().catch(() => { /* Keep the poster when autoplay is unavailable. */ });
+      if (visible && engaged && !document.hidden) {
+        void video.play().then(() => {
+          card.classList.toggle("is-playing", engaged && !video.paused);
+        }).catch(() => { card.classList.remove("is-playing"); });
       } else {
         video.pause();
+        card.classList.remove("is-playing");
       }
     };
+    card.addEventListener("pointerenter", (event) => {
+      if (event.pointerType !== "mouse") return;
+      engaged = true;
+      syncPlayback();
+    }, { signal });
+    card.addEventListener("pointerleave", (event) => {
+      if (event.pointerType !== "mouse") return;
+      engaged = false;
+      syncPlayback();
+    }, { signal });
+    card.addEventListener("focusin", () => {
+      if (!card.matches(":focus-visible")) return;
+      engaged = true;
+      syncPlayback();
+    }, { signal });
+    card.addEventListener("focusout", () => { engaged = false; syncPlayback(); }, { signal });
+    card.addEventListener("click", (event) => {
+      if (event.defaultPrevented || !matchMedia("(hover: none)").matches) return;
+      if (!engaged || !card.matches("a[href]")) {
+        event.preventDefault();
+        engaged = !engaged;
+        syncPlayback();
+      }
+    }, { signal });
     reducedMotion.addEventListener("change", syncPlayback, { signal });
     document.addEventListener("visibilitychange", syncPlayback, { signal });
     const observer = new IntersectionObserver(([entry]) => {
@@ -224,14 +228,15 @@ function startWorkGallery(root: HTMLElement, signal: AbortSignal) {
     signal.addEventListener("abort", () => {
       observer.disconnect();
       video.pause();
+      poster.remove();
     }, { once: true });
   });
   signal.addEventListener("abort", () => {
     cancelAnimationFrame(frame);
-    resizeObserver.disconnect();
-    endDrag();
+    slider.destroy();
+    gallery.classList.remove("is-dragging");
   }, { once: true });
-  schedule();
+  render();
 }
 
 const RAIL_COPIES = 2;
@@ -510,6 +515,123 @@ function startGallery(root: HTMLElement, signal: AbortSignal) {
   }, { once: true });
 }
 
+const signatureStrokes = [
+  {
+    "d": "M257 52 C244 34 224 27 204 31 C168 30 132 38 114 56 C94 81 138 84 184 90 C231 98 278 102 309 118 C349 140 369 164 361 195 C355 226 321 245 280 252 C222 263 129 257 78 244 C39 234 20 214 35 196 Q50 182 87 185",
+    "width": 38,
+    "duration": 750
+  },
+  {
+    "d": "M352 210 Q382 210 414 189 L435 165 L405 202 Q399 218 427 215 Q441 215 475 190",
+    "width": 37,
+    "duration": 220
+  },
+  {
+    "d": "M475 190 Q493 174 516 164 L481 200 Q453 227 451 211 Q467 187 513 166 L576 87 Q548 118 516 162 Q493 190 508 207 Q522 222 553 211",
+    "width": 36,
+    "duration": 400
+  },
+  {
+    "d": "M553 211 Q584 181 627 163 L592 199 Q561 225 558 211 Q579 187 622 166 L687 88 Q660 119 632 155 Q609 187 619 206 Q631 220 668 214",
+    "width": 36,
+    "duration": 400
+  },
+  {
+    "d": "M668 214 Q705 199 751 147 Q814 71 841 49 C876 27 799 116 750 148 Q705 190 674 228 Q706 204 733 188 Q761 174 750 203 Q736 237 769 222 L797 205",
+    "width": 36,
+    "duration": 520
+  },
+  {
+    "d": "M797 205 Q815 176 846 170 Q875 158 870 178 Q848 211 811 220 Q789 226 801 203 Q827 170 854 170 Q875 161 865 187 Q843 216 869 216 Q887 217 918 172",
+    "width": 36,
+    "duration": 340
+  },
+  {
+    "d": "M918 172 L915 158 Q933 171 960 155 Q975 150 961 156 Q933 175 921 199 Q901 236 933 233 Q967 232 1008 205",
+    "width": 35,
+    "duration": 260
+  },
+  {
+    "d": "M1008 205 Q1055 150 1128 27 Q1094 65 1055 121 Q1027 163 1019 187 Q1010 217 1030 228 Q1056 202 1108 176 Q1150 105 1203 48 C1227 30 1162 107 1110 152 Q1070 188 1052 201 Q1081 184 1100 186 Q1120 181 1108 209 Q1098 236 1123 223 L1152 211",
+    "width": 40,
+    "duration": 650
+  },
+  {
+    "d": "M456 140 L469 120",
+    "width": 36,
+    "duration": 100
+  },
+  {
+    "d": "M992 113 Q1023 117 1072 103 Q1110 92 1158 96 Q1206 94 1260 89 Q1324 82 1349 96",
+    "width": 38,
+    "duration": 260
+  }
+];
+
+let signatureRevealId = 0;
+
+function startSignatureReveal(root: HTMLElement, signal: AbortSignal) {
+  const signature = root.querySelector<SVGSVGElement>(".signature");
+  const ink = signature?.querySelector("path");
+  if (!signature || !ink) return;
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  if (reducedMotion.matches) return;
+
+  const namespace = "http://www.w3.org/2000/svg";
+  const mask = document.createElementNS(namespace, "mask");
+  mask.id = `signature-${++signatureRevealId}`;
+  mask.setAttribute("maskUnits", "userSpaceOnUse");
+  mask.setAttribute("x", "0");
+  mask.setAttribute("y", "0");
+  mask.setAttribute("width", "800");
+  mask.setAttribute("height", "220");
+  const brushes = signatureStrokes.map(stroke => {
+    const brush = document.createElementNS(namespace, "path");
+    brush.setAttribute("d", stroke.d);
+    brush.setAttribute("transform", "translate(50 38) scale(.5)");
+    brush.setAttribute("fill", "none");
+    brush.setAttribute("stroke", "white");
+    brush.setAttribute("stroke-width", String(stroke.width));
+    brush.setAttribute("stroke-linecap", "round");
+    brush.setAttribute("stroke-linejoin", "round");
+    brush.setAttribute("pathLength", "1");
+    brush.style.strokeDasharray = "1";
+    brush.style.strokeDashoffset = "1";
+    mask.append(brush);
+    return { brush, duration: stroke.duration / 2 };
+  });
+  signature.prepend(mask);
+  ink.setAttribute("mask", `url(#${mask.id})`);
+
+  const animations: Animation[] = [];
+  const finish = () => {
+    animations.forEach(animation => animation.cancel());
+    ink.removeAttribute("mask");
+    mask.remove();
+    observer.disconnect();
+  };
+  const observer = new IntersectionObserver(([entry]) => {
+    if (!entry?.isIntersecting) return;
+    observer.disconnect();
+    let delay = 0;
+    brushes.forEach(({ brush, duration }, index) => {
+      if (index === 1 || index >= 8) delay += 40;
+      const animation = brush.animate(
+        [{ strokeDashoffset: "1" }, { strokeDashoffset: "0" }],
+        { duration, delay, easing: "cubic-bezier(.35, 0, .65, 1)", fill: "forwards" },
+      );
+      animations.push(animation);
+      delay += duration;
+    });
+    animations.at(-1)?.addEventListener("finish", finish, { once: true });
+  }, { threshold: 0.8 });
+  observer.observe(signature);
+  reducedMotion.addEventListener("change", () => {
+    if (reducedMotion.matches) finish();
+  }, { signal });
+  signal.addEventListener("abort", finish, { once: true });
+}
+
 function initializePage() {
   const root = document.querySelector<HTMLElement>("#swup");
   if (!root) throw new Error("Missing page container");
@@ -520,6 +642,7 @@ function initializePage() {
   startGallery(root, controller.signal);
   startNotesHover(root, controller.signal);
   startNoteCoverParallax(root, controller.signal);
+  startSignatureReveal(root, controller.signal);
   return () => {
     controller.abort();
     stopScroll?.();

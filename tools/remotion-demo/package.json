@@ -1,0 +1,1 @@
+{"private":true,"scripts":{"studio":"remotion studio index.jsx --no-open","render":"remotion render index.jsx ScaleDemo ../../public/img/remotion-scale.mp4 --browser-executable=/usr/bin/google-chrome --concurrency=2"},"dependencies":{"remotion":"4.0.506","@remotion/cli":"4.0.506","@remotion/web-renderer":"4.0.506","react":"19.2.8","react-dom":"19.2.8"}}

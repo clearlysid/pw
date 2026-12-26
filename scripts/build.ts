@@ -230,6 +230,7 @@ export async function generateHTML() {
     if (!jsResult.success) {
       console.error("JS build failed:", jsResult.logs);
     }
+
   }
 
   console.log("HTML generated");

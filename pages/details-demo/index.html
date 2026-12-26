@@ -1,0 +1,35 @@
+---
+layout: standalone
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>More details / Interaction study</title>
+  <link rel="stylesheet" href="/details-demo/style.css">
+</head>
+<body>
+  <header><a href="/">Siddharth</a><span>Interaction study · 01</span></header>
+  <main>
+    <div class="intro"><span class="eyebrow">A little more context</span><h1>There’s more<br>to the story.</h1><p>Scroll slowly. Details follow the highlighted words, images and paragraphs.</p></div>
+    <section class="story" aria-label="Background">
+      <p>I used to run <button data-detail="helmer" aria-controls="detail-panel" aria-expanded="false">Helmer</button> as a content-generation platform for marketing agencies to scale with AI. We sunset it after some asset acquisitions.</p>
+      <p>Prior I was at <button data-detail="headout" aria-controls="detail-panel" aria-expanded="false">Headout</button>, where I helped launch their rebrand, modernized the mobile apps and set up design engineering alongside a world-class team.</p>
+      <figure tabindex="0" data-detail="team" aria-label="More about the Headout team" aria-controls="detail-panel"><img src="/img/headout.jpg" width="3391" height="2543" alt="With the Headout team"><figcaption>A few of the people behind the work.</figcaption></figure>
+      <p tabindex="0" data-detail="now" aria-controls="detail-panel">Currently I’m researching AI and creativity, while helping founders validate and raise for their ideas.</p>
+      <p>Startups are hard, holler if I can help. Cheers!</p>
+    </section>
+    <footer>That’s the story. <a href="#">Back to top ↑</a></footer>
+  </main>
+  <div class="detail-layer" aria-hidden="true">
+    <svg class="connectors" aria-hidden="true"><path/><path/></svg>
+    <aside id="detail-panel" aria-label="More details" inert></aside>
+  </div>
+  <template id="helmer"><img src="/img/helmer-poster.webp" alt="Helmer product interface"><div class="detail-copy"><span class="eyebrow">01 / Helmer</span><h2>From idea to content.</h2><p>A content-generation platform built for marketing agencies working with AI.</p></div></template>
+  <template id="headout"><img src="/img/headout-poster.webp" alt="Headout brand and product"><div class="detail-copy"><span class="eyebrow">02 / Headout</span><h2>Brand meets product.</h2><p>A rebrand, modern mobile apps and a design engineering practice.</p></div></template>
+  <template id="team"><div class="detail-copy"><span class="eyebrow">03 / The people</span><h2>Built together.</h2><p>The team behind the Headout chapter. Good work starts with the people you do it with.</p></div></template>
+  <template id="now"><div class="detail-copy"><span class="eyebrow">04 / Right now</span><h2>AI and creativity.</h2><p>Research, early ideas and helping founders take their next step.</p><a href="mailto:siddharth99c@gmail.com">Get in touch ↗</a></div></template>
+  <script type="module" src="/details-demo/main.js"></script>
+</body>
+</html>
